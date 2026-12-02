@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-tema="claro">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Condutivímetro · Equipe 5</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8ZM12 17v4"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M4 4l16 16M9 3v4M15 3v5M6 8h5M16 9.5c.6.8 1 1.7 1 2.5a5 5 0 0 1-5 5M12 17v4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.5-4M4 4v4h4M4 13a8 8 0 0 0 14.5 4M20 20v-4h-4"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"/></symbol>
+  <symbol id="i-csv" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></symbol>
+</svg>
+
+<header class="topo">
+  <div class="marca">
+    <span class="marca-sinal" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div>
+      <h1>Condutivímetro</h1>
+      <p>Equipe 5 · João Victor Lemes, Bryan Esteves e Felippe Henrique</p>
+    </div>
+  </div>
+
+  <div class="conexao" role="group" aria-label="Conexão com o Arduino">
+    <span id="badge" class="estado-conexao off" role="status">Desconectado</span>
+    <label class="campo-inline">
+      <span class="sr">Porta serial</span>
+      <select id="selPorta" aria-label="Porta serial"></select>
+    </label>
+    <button id="btnAtualizar" class="btn-icone" title="Atualizar lista de portas" aria-label="Atualizar lista de portas">
+      <svg class="ic"><use href="#i-refresh"/></svg>
+    </button>
+    <button id="btnConectar" class="btn btn-acao">
+      <svg class="ic"><use href="#i-plug"/></svg>Conectar
+    </button>
+    <button id="btnDesconectar" class="btn btn-sutil">
+      <svg class="ic"><use href="#i-unplug"/></svg>Desconectar
+    </button>
+    <button id="btnTema" class="btn-icone" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">
+      <svg class="ic ic-lua"><use href="#i-moon"/></svg>
+      <svg class="ic ic-sol"><use href="#i-sun"/></svg>
+    </button>
+  </div>
+  <p id="msgErro" class="erro" role="alert"></p>
+</header>
+
+<main class="painel">
+  <div class="coluna-principal">
+
+    <section class="leitura" id="cardClasse" data-estado="vazio" aria-live="polite" aria-label="Leitura atual">
+      <div class="leitura-topo">
+        <div class="leitura-cond">
+          <span class="leitura-valor" id="vCond">--</span>
+          <span class="leitura-unid">µS/cm</span>
+        </div>
+        <div class="leitura-texto">
+          <p class="leitura-classe" id="vClasse">Aguardando dados…</p>
+          <p class="leitura-fonte" id="vFonte"></p>
+        </div>
+        <dl class="leitura-aux">
+          <div><dt>Tensão</dt><dd><span id="vTensao">--</span> V</dd></div>
+          <div><dt>ADC</dt><dd id="vAdc">--</dd></div>
+          <div><dt>Amostras</dt><dd id="vN">0</dd></div>
+        </dl>
+      </div>
+
+      <div class="escala" aria-hidden="true">
+        <div class="escala-faixa">
+          <span class="z z0"></span><span class="z z1"></span><span class="z z2"></span><span class="z z3"></span>
+          <span class="agulha" id="agulha"></span>
+        </div>
+        <div class="escala-marcas">
+          <span style="left:0%">10</span>
+          <span style="left:23.3%">50</span>
+          <span style="left:49.2%">300</span>
+          <span style="left:76%">1900</span>
+          <span style="left:100%">10000</span>
+        </div>
+        <div class="escala-nomes">
+          <span style="left:11%">sem medida</span>
+          <span style="left:36%">baixa</span>
+          <span style="left:62%">média</span>
+          <span style="left:88%">alta</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="grafico-bloco" aria-label="Gráfico em tempo real">
+      <div class="bloco-barra">
+        <h2>Gráfico em tempo real</h2>
+        <label class="campo-inline">Grandeza
+          <select id="selGrandeza">
+            <option value="cond">Condutividade (µS/cm)</option>
+            <option value="tensao">Tensão (V)</option>
+            <option value="adc">ADC</option>
+          </select>
+        </label>
+        <label class="campo-inline">Janela
+          <select id="selJanela">
+            <option value="30">Últimas 30</option>
+            <option value="60" selected>Últimas 60</option>
+            <option value="150">Últimas 150</option>
+            <option value="0">Todas</option>
+          </select>
+        </label>
+        <button id="btnPng" class="btn btn-sutil"><svg class="ic"><use href="#i-img"/></svg>PNG</button>
+      </div>
+      <div class="canvas-wrap"><canvas id="grafico" role="img" aria-label="Gráfico da grandeza selecionada ao longo do tempo"></canvas></div>
+    </section>
+
+    <section class="tabela-bloco" aria-label="Últimas leituras">
+      <div class="bloco-barra">
+        <h2>Últimas leituras</h2>
+        <button id="btnCsv" class="btn btn-sutil"><svg class="ic"><use href="#i-csv"/></svg>Exportar CSV</button>
+        <button id="btnLimpar" class="btn btn-sutil"><svg class="ic"><use href="#i-trash"/></svg>Limpar sessão</button>
+      </div>
+      <div class="tabela-wrap">
+        <table class="leituras">
+          <thead><tr><th>Hora</th><th class="num">ADC</th><th class="num">Tensão (V)</th><th class="num">Condutividade (µS/cm)</th><th>Classificação</th></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+        <p class="vazio" id="vazioTabela">Nenhuma leitura ainda. Escolha a porta e conecte, ou use o modo simulação.</p>
+      </div>
+    </section>
+  </div>
+
+  <aside class="coluna-lateral">
+    <section class="lateral-bloco" aria-label="Estatísticas">
+      <h2>Estatísticas <small>janela do gráfico</small></h2>
+      <dl class="stats">
+        <div><dt>Mínimo</dt><dd id="sMin">--</dd></div>
+        <div><dt>Máximo</dt><dd id="sMax">--</dd></div>
+        <div><dt>Média</dt><dd id="sMed">--</dd></div>
+        <div><dt>Desvio padrão</dt><dd id="sDp">--</dd></div>
+      </dl>
+    </section>
+
+    <section class="lateral-bloco" aria-label="Calibração">
+      <h2>Calibração</h2>
+      <p class="nota">Recalcula no computador: <code>cond = ADC ÷ leitura padrão × condutividade padrão</code>. Os LEDs seguem a calibração gravada no Arduino.</p>
+      <label class="interruptor">
+        <input type="checkbox" id="chkRecalc">
+        <span class="trilho" aria-hidden="true"></span>
+        <span>Usar valores recalculados</span>
+      </label>
+      <label class="campo">Leitura padrão (ADC)
+        <input type="number" id="inLeitura" step="any" min="1" value="230">
+      </label>
+      <label class="campo">Condutividade padrão (µS/cm)
+        <input type="number" id="inCondPadrao" step="any" min="1" value="1413">
+      </label>
+      <div class="acoes-coluna">
+        <button id="btnUsarAtual" class="btn btn-acao" title="Use com a sonda na solução padrão">
+          <svg class="ic"><use href="#i-target"/></svg>Usar leitura atual como padrão
+        </button>
+        <button id="btnRestaurar" class="btn btn-sutil">
+          <svg class="ic"><use href="#i-reset"/></svg>Restaurar valores do Arduino
+        </button>
+      </div>
+      <p class="nota">Limiares: &lt; 50 sem medida · &lt; 300 baixa · &lt; 1900 média · ≥ 1900 alta.</p>
+    </section>
+  </aside>
+</main>
+
+<script src="/static/chart.umd.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
