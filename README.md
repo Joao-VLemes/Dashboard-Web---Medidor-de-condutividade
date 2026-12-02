@@ -55,16 +55,6 @@ flowchart LR
   D4["Pino Digital 4"] --> R3["Resistor 220 Ω"] --> LR["LED Vermelho (+)"] --> GND
 ```
 
-<details>
-<summary><strong>Montagem alternativa (com bastões de grafite e resistor de 1 kΩ, sem módulo TDS)</strong></summary>
-
-Caso utilize 2 bastões de grafite (lápis 2B/6B) com garras jacaré no lugar do módulo TDS:
-1. Ligue o **5V** do Arduino ao **Bastão de Grafite 1** (fixe os dois bastões paralelos num suporte isolante sem que encostem um no outro).
-2. Ligue o **Bastão de Grafite 2** a uma trilha da protoboard.
-3. Nessa mesma trilha da protoboard, conecte um jumper até o pino **A0** do Arduino e um **resistor de 1 kΩ** indo para o **GND** (formando um divisor de tensão com a solução).
-4. Os 3 LEDs nos pinos **2, 3 e 4** permanecem iguais.
-</details>
-
 ### Código do Arduino (`.ino`)
 
 Grave o código abaixo na placa usando a **Arduino IDE** (velocidade serial `9600` baud):
