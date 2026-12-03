@@ -17,6 +17,7 @@
   <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6M5 20h14"/></symbol>
   <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v5h5"/></symbol>
 </svg>
 
@@ -145,11 +146,12 @@
 
     <section class="lateral-bloco" aria-label="Calibração">
       <h2>Calibração</h2>
-      <p class="nota">Recalcula no computador: <code>cond = ADC ÷ leitura padrão × condutividade padrão</code>. Os LEDs seguem a calibração gravada no Arduino.</p>
+      <p class="nota">Fórmula: <code>cond = ADC ÷ leitura padrão × condutividade padrão</code>. Ao enviar para o Arduino, os LEDs físicos atualizam na hora e ficam salvos na memória (EEPROM).</p>
+      <p class="nota" id="calStatus" aria-live="polite"></p>
       <label class="interruptor">
         <input type="checkbox" id="chkRecalc">
         <span class="trilho" aria-hidden="true"></span>
-        <span>Usar valores recalculados</span>
+        <span>Recalcular só no navegador</span>
       </label>
       <label class="campo">Leitura padrão (ADC)
         <input type="number" id="inLeitura" step="any" min="1" value="230">
@@ -161,8 +163,11 @@
         <button id="btnUsarAtual" class="btn btn-acao" title="Use com a sonda na solução padrão">
           <svg class="ic"><use href="#i-target"/></svg>Usar leitura atual como padrão
         </button>
+        <button id="btnEnviarArduino" class="btn btn-sutil" title="Envia os valores acima pela porta serial para atualizar os LEDs">
+          <svg class="ic"><use href="#i-send"/></svg>Enviar calibração ao Arduino
+        </button>
         <button id="btnRestaurar" class="btn btn-sutil">
-          <svg class="ic"><use href="#i-reset"/></svg>Restaurar valores do Arduino
+          <svg class="ic"><use href="#i-reset"/></svg>Restaurar padrão (230 / 1413)
         </button>
       </div>
       <p class="nota">Limiares: &lt; 50 sem medida · &lt; 300 baixa · &lt; 1900 média · ≥ 1900 alta.</p>

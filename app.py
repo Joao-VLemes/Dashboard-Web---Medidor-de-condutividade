@@ -1,11 +1,11 @@
 """Dashboard web em tempo real - Medidor de Condutividade (Equipe 5).
 
 Le as linhas enviadas pelo Arduino via serial, publica no navegador por
-Server-Sent Events e grava um CSV bruto na pasta dados/.
+Server-Sent Events, envia calibracao de volta para o Arduino e grava um CSV
+bruto na pasta dados/.
 """
 import csv
 import json
-import math
 import queue
 import random
 import re
@@ -29,10 +29,14 @@ DATA_DIR = BASE / "dados"
 DATA_DIR.mkdir(exist_ok=True)
 BAUD = 9600
 MAX_HISTORY = 5000
+DEFAULT_CAL = {"leitura": 230.0, "cond": 1413.0}
 
 LINE_RE = re.compile(
     r"ADC:\s*(-?\d+)\s*\|\s*Tensao:\s*(-?[\d.]+)\s*V\s*\|\s*"
     r"Condutividade:\s*(-?[\d.]+)\s*uS/cm\s*\|\s*(.+)"
+)
+CAL_RE = re.compile(
+    r"CAL_OK\s*\|\s*Leitura:\s*([\d.]+)\s*\|\s*Condutividade:\s*([\d.]+)"
 )
 
 
@@ -52,13 +56,26 @@ def parse_line(line):
         return None
 
 
+def parse_cal_line(line):
+    """Converte resposta CAL_OK do Arduino em dict, ou None."""
+    m = CAL_RE.search(line)
+    if not m:
+        return None
+    try:
+        return {"leitura": float(m.group(1)), "cond": float(m.group(2))}
+    except ValueError:
+        return None
+
+
 app = Flask(__name__)
 
 lock = threading.Lock()
+serial_lock = threading.Lock()
 history = deque(maxlen=MAX_HISTORY)
 subscribers = []
-status = {"conectado": False, "porta": None, "erro": None}
-worker = {"thread": None, "stop": None}
+status = {"conectado": False, "porta": None, "erro": None, "cal_arduino": None}
+worker = {"thread": None, "stop": None, "ser": None}
+sim_cal = dict(DEFAULT_CAL)
 csv_state = {"file": None, "writer": None}
 
 
@@ -120,6 +137,16 @@ def classify(cond):
     return "Eletrolito forte / Alta"
 
 
+def write_serial_cmd(cmd):
+    with serial_lock:
+        ser = worker.get("ser")
+        if not ser or not ser.is_open:
+            return False
+        ser.write((cmd.strip() + "\n").encode("ascii"))
+        ser.flush()
+        return True
+
+
 def serial_loop(port, stop):
     ser = None
     try:
@@ -129,29 +156,45 @@ def serial_loop(port, stop):
                     ser = serial.Serial(port, BAUD, timeout=2)
                     time.sleep(2)  # Arduino reinicia ao abrir a porta
                     ser.reset_input_buffer()
+                    with serial_lock:
+                        worker["ser"] = ser
                     set_status(conectado=True, porta=port, erro=None)
+                    try:
+                        write_serial_cmd("CAL_GET")
+                    except Exception:
+                        pass
                 except Exception as e:
-                    set_status(conectado=False, porta=port,
+                    set_status(conectado=False, porta=port, cal_arduino=None,
                                erro=f"Nao foi possivel abrir {port}: {e}. Tentando de novo...")
                     stop.wait(3)
                     continue
             try:
                 raw = ser.readline().decode("utf-8", errors="ignore").strip()
             except Exception as e:
+                with serial_lock:
+                    worker["ser"] = None
                 try:
                     ser.close()
                 except Exception:
                     pass
                 ser = None
-                set_status(conectado=False, porta=port, erro=f"Conexao perdida: {e}. Reconectando...")
+                set_status(conectado=False, porta=port, cal_arduino=None,
+                           erro=f"Conexao perdida: {e}. Reconectando...")
                 stop.wait(2)
                 continue
             if not raw:
+                continue
+            cal_ack = parse_cal_line(raw)
+            if cal_ack:
+                set_status(cal_arduino=cal_ack)
+                broadcast({"tipo": "cal_arduino", **cal_ack})
                 continue
             sample = parse_line(raw)
             if sample:
                 register(sample)
     finally:
+        with serial_lock:
+            worker["ser"] = None
         if ser:
             try:
                 ser.close()
@@ -160,24 +203,28 @@ def serial_loop(port, stop):
 
 
 def sim_loop(stop):
-    set_status(conectado=True, porta="SIMULACAO", erro=None)
+    set_status(conectado=True, porta="SIMULACAO", erro=None, cal_arduino=dict(sim_cal))
     # percorre solucoes ficticias: agua destilada -> padrao -> sal forte
     alvos = [(20, "agua destilada"), (120, "agua"), (1413, "padrao"), (2600, "sal forte")]
     i, passos = 0, 0
-    cond = 20.0
+    cond_base = 20.0
     while not stop.is_set():
         alvo = alvos[i][0]
-        cond += (alvo - cond) * 0.15
+        cond_base += (alvo - cond_base) * 0.15
         passos += 1
         if passos > 25:
             passos, i = 0, (i + 1) % len(alvos)
-        c = max(0.0, cond + random.gauss(0, max(2.0, cond * 0.01)))
-        adc = int(round(c / 1413.0 * 230.0))
+        c_real = max(0.0, cond_base + random.gauss(0, max(2.0, cond_base * 0.01)))
+        adc = int(round(c_real / 1413.0 * 230.0))
+        with lock:
+            lp = sim_cal["leitura"]
+            cp = sim_cal["cond"]
+        c_calc = (adc / lp) * cp if adc > 2 else 0.0
         register({
             "adc": adc,
             "tensao": round(adc * 5.0 / 1023.0, 2),
-            "condutividade": round(c, 1),
-            "classe": classify(c),
+            "condutividade": round(c_calc, 1),
+            "classe": classify(c_calc),
         })
         stop.wait(0.8)
 
@@ -188,6 +235,8 @@ def stop_worker():
     t = worker["thread"]
     if t and t.is_alive():
         t.join(timeout=5)
+    with serial_lock:
+        worker["ser"] = None
     worker.update(thread=None, stop=None)
     close_csv()
 
@@ -225,7 +274,7 @@ def api_connect():
     args = (stop,) if port == "SIMULACAO" else (port, stop)
     t = threading.Thread(target=target, args=args, daemon=True)
     worker.update(thread=t, stop=stop)
-    set_status(conectado=False, porta=port, erro=None)
+    set_status(conectado=False, porta=port, erro=None, cal_arduino=None)
     t.start()
     return jsonify({"ok": True})
 
@@ -233,8 +282,44 @@ def api_connect():
 @app.route("/api/disconnect", methods=["POST"])
 def api_disconnect():
     stop_worker()
-    set_status(conectado=False, porta=None, erro=None)
+    set_status(conectado=False, porta=None, erro=None, cal_arduino=None)
     return jsonify({"ok": True})
+
+
+@app.route("/api/calibrate", methods=["POST"])
+def api_calibrate():
+    body = request.get_json(silent=True) or {}
+    reset = bool(body.get("reset"))
+    if reset:
+        leitura, cond = DEFAULT_CAL["leitura"], DEFAULT_CAL["cond"]
+    else:
+        try:
+            leitura = float(body.get("leitura", 0))
+            cond = float(body.get("cond", 0))
+        except (TypeError, ValueError):
+            return jsonify({"erro": "Valores de calibracao invalidos."}), 400
+        if leitura <= 0 or cond <= 0:
+            return jsonify({"erro": "Leitura e condutividade devem ser maiores que zero."}), 400
+
+    if not status.get("conectado"):
+        return jsonify({"erro": "Arduino desconectado. Conecte primeiro para atualizar os LEDs."}), 400
+
+    if status.get("porta") == "SIMULACAO":
+        with lock:
+            sim_cal["leitura"] = leitura
+            sim_cal["cond"] = cond
+        cal_ack = {"leitura": leitura, "cond": cond}
+        set_status(cal_arduino=cal_ack)
+        broadcast({"tipo": "cal_arduino", **cal_ack})
+        return jsonify({"ok": True, "modo": "simulacao", "cal": cal_ack})
+
+    cmd = "CAL_RESET" if reset else f"CAL:{leitura:.2f},{cond:.2f}"
+    try:
+        if not write_serial_cmd(cmd):
+            return jsonify({"erro": "Porta serial nao esta aberta."}), 400
+    except Exception as e:
+        return jsonify({"erro": f"Falha ao enviar para o Arduino: {e}"}), 500
+    return jsonify({"ok": True, "modo": "arduino"})
 
 
 @app.route("/api/reset", methods=["POST"])

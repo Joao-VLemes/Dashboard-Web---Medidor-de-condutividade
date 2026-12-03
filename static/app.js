@@ -18,11 +18,45 @@
   // ---------- Calibração ----------
   const cal = Object.assign({ usar: false, leitura: PADRAO.leitura, cond: PADRAO.cond },
     JSON.parse(localStorage.getItem("calibracao") || "{}"));
+  let calArduino = null;
+
   function salvarCal() { localStorage.setItem("calibracao", JSON.stringify(cal)); }
   function carregarCalNaTela() {
     $("chkRecalc").checked = cal.usar;
     $("inLeitura").value = cal.leitura;
     $("inCondPadrao").value = cal.cond;
+  }
+  function renderCalStatus(msg) {
+    if (msg) { $("calStatus").textContent = msg; return; }
+    if (calArduino) {
+      $("calStatus").textContent = `Ativo no Arduino: ADC ${calArduino.leitura} = ${calArduino.cond} µS/cm`;
+    } else {
+      $("calStatus").textContent = "";
+    }
+  }
+  async function enviarCalibracaoArduino(opcoes = {}) {
+    if (!ultimoStatus.conectado) {
+      renderCalStatus("Arduino desconectado — usando recálculo só no navegador.");
+      return false;
+    }
+    const corpo = opcoes.reset ? { reset: true } : { leitura: cal.leitura, cond: cal.cond };
+    renderCalStatus("Enviando calibração para o Arduino…");
+    try {
+      const r = await fetch("/api/calibrate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      const j = await r.json();
+      if (!r.ok) { renderCalStatus(j.erro || "Erro ao enviar calibração."); return false; }
+      renderCalStatus(j.modo === "simulacao"
+        ? `Simulação calibrada: ADC ${cal.leitura} = ${cal.cond} µS/cm`
+        : "Enviado ao Arduino — aguardando confirmação…");
+      return true;
+    } catch {
+      renderCalStatus("Falha de comunicação com o servidor.");
+      return false;
+    }
   }
   function lerCalDaTela() {
     const l = parseFloat($("inLeitura").value), c = parseFloat($("inCondPadrao").value);
@@ -32,14 +66,33 @@
     salvarCal(); renderTudo();
   }
   ["chkRecalc", "inLeitura", "inCondPadrao"].forEach((id) => $(id).addEventListener("input", lerCalDaTela));
-  $("btnUsarAtual").onclick = () => {
+  $("btnUsarAtual").onclick = async () => {
     const u = dados[dados.length - 1];
     if (!u) return alert("Ainda não há leituras. Conecte e coloque a sonda na solução padrão.");
-    cal.leitura = u.adc; cal.usar = true; salvarCal(); carregarCalNaTela(); renderTudo();
+    if (u.adc <= 2) return alert("Leitura ADC muito baixa (sonda fora da solução). Mergulhe a sonda na solução padrão.");
+    cal.leitura = u.adc;
+    if (ultimoStatus.conectado) {
+      cal.usar = false;
+      salvarCal(); carregarCalNaTela(); renderTudo();
+      await enviarCalibracaoArduino();
+    } else {
+      cal.usar = true;
+      salvarCal(); carregarCalNaTela(); renderTudo();
+      renderCalStatus("Calibrado só no navegador (Arduino desconectado).");
+    }
   };
-  $("btnRestaurar").onclick = () => {
+  $("btnEnviarArduino").onclick = async () => {
+    lerCalDaTela();
+    if (!(cal.leitura > 0 && cal.cond > 0)) return alert("Informe valores maiores que zero.");
+    if (await enviarCalibracaoArduino()) {
+      cal.usar = false; salvarCal(); carregarCalNaTela(); renderTudo();
+    }
+  };
+  $("btnRestaurar").onclick = async () => {
     cal.usar = false; cal.leitura = PADRAO.leitura; cal.cond = PADRAO.cond;
     salvarCal(); carregarCalNaTela(); renderTudo();
+    if (ultimoStatus.conectado) await enviarCalibracaoArduino({ reset: true });
+    else renderCalStatus("");
   };
 
   function classificar(c) {
@@ -125,7 +178,8 @@
     const u = dados[dados.length - 1];
     $("vN").textContent = dados.length;
     $("vFonte").textContent = cal.usar
-      ? `Recalculado (padrão: ADC ${cal.leitura} = ${cal.cond} µS/cm)` : "Valor enviado pelo Arduino";
+      ? `Recalculado no navegador (ADC ${cal.leitura} = ${cal.cond} µS/cm)`
+      : (calArduino ? `Arduino calibrado (ADC ${calArduino.leitura} = ${calArduino.cond} µS/cm)` : "Valor enviado pelo Arduino");
     if (!u) return;
     const e = exibir(u);
     $("vCond").textContent = e.cond.toFixed(1);
@@ -158,6 +212,14 @@
     else if (s.porta) { b.className = "estado-conexao wait"; b.textContent = "Conectando · " + s.porta; }
     else { b.className = "estado-conexao off"; b.textContent = "Desconectado"; }
     $("msgErro").textContent = s.erro || "";
+    if (s.cal_arduino) {
+      calArduino = s.cal_arduino;
+      renderCalStatus();
+      renderCartoes();
+    } else if (!s.conectado) {
+      calArduino = null;
+      renderCalStatus();
+    }
   }
 
   async function carregarPortas() {
@@ -217,6 +279,15 @@
         if (dados.length > MAX) dados.shift();
         renderTudo();
       } else if (m.tipo === "status") renderStatus(m);
+      else if (m.tipo === "cal_arduino") {
+        calArduino = { leitura: m.leitura, cond: m.cond };
+        if (!cal.usar) {
+          cal.leitura = m.leitura; cal.cond = m.cond;
+          salvarCal(); carregarCalNaTela();
+        }
+        renderCalStatus(`Confirmado no Arduino: ADC ${m.leitura} = ${m.cond} µS/cm (LEDs atualizados)`);
+        renderCartoes();
+      }
       else if (m.tipo === "reset") { dados = []; renderTudo(); }
     };
   }
